@@ -126,6 +126,7 @@ fn create_particle_buffers(
     queue: &Arc<Queue>,
     app_config: &AppConfig,
 ) -> ParticleBuffersTriplet {
+    // Convert particle count to f32 for use in calculating fractions.
     let particle_count_f32 = app_config.particle_count as f32;
 
     // Buffer usage for device-local storage buffers.
@@ -133,75 +134,6 @@ fn create_particle_buffers(
         usage: BufferUsage::STORAGE_BUFFER | BufferUsage::TRANSFER_DST | BufferUsage::VERTEX_BUFFER,
         ..Default::default()
     };
-
-    // A helper for creating device-local buffers from iterators.
-    fn device_local_buffer<T: bytemuck::Pod + std::marker::Send + std::marker::Sync>(
-        allocators: &Allocators,
-        queue: &Arc<Queue>,
-        storage_usage: BufferCreateInfo,
-        iter: impl ExactSizeIterator<Item = T>,
-    ) -> Option<Subbuffer<[T]>> {
-        // Buffer usage for temporary transfer buffers into device-local memory.
-        let temp_usage = BufferCreateInfo {
-            usage: BufferUsage::TRANSFER_SRC,
-            ..Default::default()
-        };
-        // Memory type filter for temporary transfer buffers.
-        let temp_memory = AllocationCreateInfo {
-            memory_type_filter: MemoryTypeFilter::HOST_SEQUENTIAL_WRITE
-                | MemoryTypeFilter::PREFER_HOST,
-            ..Default::default()
-        };
-
-        // Memory type filter for device-local storage buffers.
-        let device_memory = AllocationCreateInfo {
-            // Specify this buffer will only be used by the device.
-            memory_type_filter: MemoryTypeFilter::PREFER_DEVICE,
-            ..Default::default()
-        };
-
-        // Create temporary buffer from the input iterator.
-        let temporary_accessible_buffer =
-            Buffer::from_iter(allocators.memory.clone(), temp_usage, temp_memory, iter)
-                .map_err(|err| println!("Failed to create temporary buffer: {err:?}"))
-                .ok()?;
-
-        // Create a buffer in device-local memory with enough space.
-        let device_local_buffer = Buffer::new_slice::<T>(
-            allocators.memory.clone(),
-            storage_usage,
-            device_memory,
-            temporary_accessible_buffer.len() as vulkano::DeviceSize,
-        )
-        .map_err(|err| println!("Failed to create device-local buffer: {err:?}"))
-        .ok()?;
-
-        // Create one-time command to copy between the buffers.
-        let mut cbb = AutoCommandBufferBuilder::primary(
-            &allocators.command_buffer,
-            queue.queue_family_index(),
-            CommandBufferUsage::OneTimeSubmit,
-        )
-        .unwrap();
-        cbb.copy_buffer(CopyBufferInfo::buffers(
-            temporary_accessible_buffer,
-            device_local_buffer.clone(),
-        ))
-        .map_err(|err| println!("Failed to create buffer-copy command: {err:?}"))
-        .ok()?;
-        let cb = cbb.build().unwrap();
-
-        // Execute copy and wait for copy to complete before proceeding.
-        cb.execute(queue.clone())
-            .map_err(|err| println!("Failed to execute buffer-copy command: {err:?}"))
-            .ok()?
-            .then_signal_fence_and_flush()
-            .unwrap()
-            .wait(None /* timeout */)
-            .unwrap();
-
-        Some(device_local_buffer)
-    }
 
     // Create position data by mapping particle index to screen using a space filling curve
     let square_position_iter = (0..app_config.particle_count).map(|i| {
@@ -212,8 +144,8 @@ fn create_particle_buffers(
     });
 
     // Create immutable fixed-position buffer for 2D perspective
-    let fixed_square = device_local_buffer(
-        &allocators,
+    let fixed_square = device_local_buffer_from_transfer(
+        allocators,
         queue,
         storage_usage.clone(),
         square_position_iter,
@@ -229,8 +161,8 @@ fn create_particle_buffers(
     });
 
     // Create immutable fixed-position buffer for 3D perspective
-    let fixed_cube = device_local_buffer(
-        &allocators,
+    let fixed_cube = device_local_buffer_from_transfer(
+        allocators,
         queue,
         storage_usage.clone(),
         cube_position_iter,
@@ -250,8 +182,9 @@ fn create_particle_buffers(
     });
 
     // Create position buffer
-    let vertex = device_local_buffer(&allocators, queue, storage_usage.clone(), vertex_iter)
-        .expect("Failed to create 3D-fixed-position buffer");
+    let vertex =
+        device_local_buffer_from_transfer(allocators, queue, storage_usage.clone(), vertex_iter)
+            .expect("Failed to create 3D-fixed-position buffer");
 
     ParticleBuffersTriplet {
         vertex,
@@ -419,4 +352,75 @@ impl Fractal {
             vert_shader,
         }
     }
+}
+
+// A helper for creating device-local buffers from iterators.
+fn device_local_buffer_from_transfer<T: bytemuck::Pod + std::marker::Send + std::marker::Sync>(
+    allocators: &Allocators,
+    queue: &Arc<Queue>,
+    mut storage_usage: BufferCreateInfo,
+    iter: impl ExactSizeIterator<Item = T>,
+) -> Option<Subbuffer<[T]>> {
+    // Buffer usage for temporary transfer buffers into device-local memory.
+    let temp_usage = BufferCreateInfo {
+        usage: BufferUsage::TRANSFER_SRC,
+        ..Default::default()
+    };
+    // Memory type filter for temporary transfer buffers.
+    let temp_memory = AllocationCreateInfo {
+        memory_type_filter: MemoryTypeFilter::HOST_SEQUENTIAL_WRITE | MemoryTypeFilter::PREFER_HOST,
+        ..Default::default()
+    };
+
+    // Memory type filter for device-local storage buffers.
+    let device_memory = AllocationCreateInfo {
+        // Specify this buffer will only be used by the device.
+        memory_type_filter: MemoryTypeFilter::PREFER_DEVICE,
+        ..Default::default()
+    };
+
+    // Ensure that the buffer is also usable as a transfer destination.
+    storage_usage.usage |= BufferUsage::TRANSFER_DST;
+
+    // Create temporary buffer from the input iterator.
+    let temporary_accessible_buffer =
+        Buffer::from_iter(allocators.memory.clone(), temp_usage, temp_memory, iter)
+            .map_err(|err| println!("Failed to create temporary buffer: {err:?}"))
+            .ok()?;
+
+    // Create a buffer in device-local memory with enough space.
+    let device_local_buffer = Buffer::new_slice::<T>(
+        allocators.memory.clone(),
+        storage_usage,
+        device_memory,
+        temporary_accessible_buffer.len() as vulkano::DeviceSize,
+    )
+    .map_err(|err| println!("Failed to create device-local buffer: {err:?}"))
+    .ok()?;
+
+    // Create one-time command to copy between the buffers.
+    let mut cbb = AutoCommandBufferBuilder::primary(
+        &allocators.command_buffer,
+        queue.queue_family_index(),
+        CommandBufferUsage::OneTimeSubmit,
+    )
+    .unwrap();
+    cbb.copy_buffer(CopyBufferInfo::buffers(
+        temporary_accessible_buffer,
+        device_local_buffer.clone(),
+    ))
+    .map_err(|err| println!("Failed to create buffer-copy command: {err:?}"))
+    .ok()?;
+    let cb = cbb.build().unwrap();
+
+    // Execute copy and wait for copy to complete before proceeding.
+    cb.execute(queue.clone())
+        .map_err(|err| println!("Failed to execute buffer-copy command: {err:?}"))
+        .ok()?
+        .then_signal_fence_and_flush()
+        .unwrap()
+        .wait(None /* timeout */)
+        .unwrap();
+
+    Some(device_local_buffer)
 }

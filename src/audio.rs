@@ -112,6 +112,7 @@ pub fn map_note_to_cube(note: Note, pow: f32) -> Vector4 {
 }
 
 // Create a new thread for retrieving and processing audio chunks. Results are sent over channel.
+#[allow(clippy::cast_precision_loss)]
 fn spawn_audio_processing_thread(
     sample_rate: f32,
     tx: Sender<State>,

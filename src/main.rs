@@ -206,7 +206,7 @@ impl FractalSugar {
             }
         };
 
-        // Create global event loop to manage window events
+        // Create global event loop to manage window events.
         let event_loop = EventLoop::new();
 
         // Initialize game state so that the engine can leverage default values.
@@ -216,7 +216,7 @@ impl FractalSugar {
         let engine =
             engine::Engine::new(&event_loop, &app_config, game_state.runtime_constants, icon);
 
-        // State vars
+        // State vars.
         engine.window().focus_window();
         let window_state = WindowState {
             is_fullscreen: app_config.launch_fullscreen,

@@ -165,7 +165,7 @@ impl Engine {
 
         let render_pass = create_app_render_pass(&device, image_format);
 
-        // Define our 2D viewspace (with normalized depth)
+        // Define our 2D viewspace (with normalized depth).
         let dimensions = surface.window().inner_size();
         let viewport = Viewport {
             offset: [0., 0.],
@@ -185,7 +185,7 @@ impl Engine {
             buffer
         };
 
-        // Create our "objects"™️
+        // Create our "objects"™️.
         let fractal = Fractal::new(&device, &render_pass, viewport.clone());
         let particles = Particles::new(
             &allocators,
@@ -197,7 +197,7 @@ impl Engine {
             runtime_constants.clone(),
         );
 
-        // Create a framebuffer to store results of render pass
+        // Create a framebuffer to store results of render pass.
         let framebuffers = create_framebuffers(
             &allocators.memory,
             &render_pass,
@@ -450,7 +450,7 @@ fn create_framebuffers(
             )
             .unwrap();
 
-            // Create framebuffer specifying underlying renderpass and image attachments
+            // Create framebuffer specifying underlying renderpass and image attachments.
             Framebuffer::new(
                 render_pass.clone(),
                 FramebufferCreateInfo {
@@ -463,7 +463,7 @@ fn create_framebuffers(
         .collect()
 }
 
-// Helper for initializing the app render pass
+// Helper for initializing the app render pass.
 fn create_app_render_pass(
     device: &Arc<Device>,
     image_format: vulkano::format::Format,
@@ -549,7 +549,7 @@ impl Allocators {
     fn new_default(device: &Arc<Device>) -> Self {
         let memory = Arc::new(StandardMemoryAllocator::new_default(device.clone()));
 
-        // Create an allocation pool for uniform buffers
+        // Create an allocation pool for uniform buffers.
         let uniform_buffer = SubbufferAllocator::new(
             memory.clone(),
             SubbufferAllocatorCreateInfo {
