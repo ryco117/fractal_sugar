@@ -190,7 +190,8 @@ impl EngineSwapchain {
             if physical_device
                 .surface_present_modes(&surface, SurfaceInfo::default())
                 .unwrap()
-                .any(|p| p == desired_present_mode)
+                .iter()
+                .any(|p| *p == desired_present_mode)
             {
                 desired_present_mode
             } else {

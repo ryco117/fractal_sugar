@@ -31,7 +31,6 @@ layout (binding = 2) uniform RuntimeConstants {
 	float aspect_ratio;
 
 	// Fractal constants
-	// TODO: Move this to ConfigConstants
 	bool render_particles;
 	uint distance_estimator_id;
 } runtime;

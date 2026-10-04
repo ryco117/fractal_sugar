@@ -508,7 +508,7 @@ impl FractalSugar {
             }
 
             // Handle toggling of alternate colors
-            VirtualKeyCode::Capital => {
+            VirtualKeyCode::Minus => {
                 self.game_state.alternate_colors = match self.game_state.alternate_colors {
                     AlternateColors::Inverse => AlternateColors::Normal,
                     AlternateColors::Normal => AlternateColors::Inverse,

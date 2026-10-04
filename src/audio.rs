@@ -253,7 +253,7 @@ fn transfer_loopback_chunks_for_processing(
 
     // Create loopback stream for passing small audio-chunk to be processed in batches
     match default_audio_out.build_input_stream(
-        &audio_config.config(),
+        audio_config.config(),
         move |data: &[f32], _| {
             // Account for audio-channel packing of samples
             let size = data.len() / channel_count;
@@ -311,8 +311,8 @@ pub fn process_loopback_audio_and_send(tx: Sender<State>) -> cpal::Stream {
     println!(
         "Default audio out: {:?}",
         default_audio_out
-            .name()
-            .unwrap_or_else(|_| String::from("Unnamed device"))
+            .description()
+            .map_or_else(|e| format!("Unnamed device: {e}"), |d| d.name().into())
     );
 
     // Search device for a supported Float32 compatible format
@@ -324,8 +324,8 @@ pub fn process_loopback_audio_and_send(tx: Sender<State>) -> cpal::Stream {
         Err(e) => panic!("Could not find default audio format: {e:?}"),
     };
 
-    // Store stream details we are intersted in
-    let sample_rate = audio_config.sample_rate().0 as f32;
+    // Store stream details we are interested in
+    let sample_rate = audio_config.sample_rate() as f32;
 
     // Create an accumulator channel to compose enough bytes for a reasonable FFT
     let (tx_acc, rx_acc) = bounded(4);

@@ -292,7 +292,7 @@ fn create_help_ui(gui: &mut Gui, visible: &mut bool) {
                     Item("J", "Toggle 'jello' effect on particles (i.e., the fixing of particles to a position with spring tension)"),
                     Item("P", "Toggle the rendering and updating of particles"),
                     Item("H", "Toggles whether to hide stationary particles"),
-                    Item("CAPS", "Toggle negative-color effect for particles"),
+                    Item("-", "Toggle negative-color effect for particles"),
                     Item("D", "Toggle between 2D and 3D projections of the particles"),
                     Item("TAB", "Cycle through particle color schemes. *Requires that all overlay windows are closed*"),
                     Item("0", "Select the 'empty' fractal"),

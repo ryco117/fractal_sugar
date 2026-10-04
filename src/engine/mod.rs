@@ -117,7 +117,7 @@ impl Engine {
         let instance = {
             let library =
                 vulkano::VulkanLibrary::new().expect("Could not determine Vulkan library to use.");
-            let enabled_extensions = Surface::required_extensions(event_loop);
+            let enabled_extensions = Surface::required_extensions(event_loop).expect("Failed to determine required extensions for the surface");
             Instance::new(
                 library,
                 InstanceCreateInfo {
