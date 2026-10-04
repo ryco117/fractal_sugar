@@ -190,12 +190,11 @@ impl EngineSwapchain {
             if physical_device
                 .surface_present_modes(&surface, SurfaceInfo::default())
                 .unwrap()
-                .iter()
-                .any(|p| *p == desired_present_mode)
+                .contains(&desired_present_mode)
             {
                 desired_present_mode
             } else {
-                // The Vulkano spec requires FIFO to be supported.
+                // The Vulkan spec requires FIFO to be supported.
                 println!("Fallback to default present mode, FIFO");
                 PresentMode::Fifo
             }

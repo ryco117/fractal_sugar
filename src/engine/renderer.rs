@@ -23,7 +23,7 @@ use vulkano::command_buffer::{
     AutoCommandBufferBuilder, CommandBufferUsage, PrimaryAutoCommandBuffer, RenderPassBeginInfo,
     SecondaryAutoCommandBuffer, SubpassBeginInfo, SubpassContents, SubpassEndInfo,
 };
-use vulkano::descriptor_set::{PersistentDescriptorSet, WriteDescriptorSet};
+use vulkano::descriptor_set::{DescriptorSet, WriteDescriptorSet};
 use vulkano::format::ClearValue;
 use vulkano::image::view::ImageView;
 use vulkano::pipeline::{GraphicsPipeline, Pipeline, PipelineBindPoint};
@@ -64,7 +64,7 @@ pub fn create_render_commands(
 ) -> Arc<PrimaryAutoCommandBuffer> {
     // Regular ol' single submit buffer
     let mut builder = AutoCommandBufferBuilder::primary(
-        &engine.allocators.command_buffer,
+        engine.allocators.command_buffer.clone(),
         engine.queue().queue_family_index(),
         CommandBufferUsage::OneTimeSubmit,
     )
@@ -91,9 +91,9 @@ pub fn create_render_commands(
                 0, // Start binding descriptor sets at index 0
                 descriptor_set,
             )
-            .unwrap()
-            .dispatch([buffer_count / 128, 1, 1])
             .unwrap();
+        // SAFETY: Dispatch dimensions match shader work group expectations
+        unsafe { builder.dispatch([buffer_count / 128, 1, 1]).unwrap() };
 
         // Start render pass
         begin_render_pass(&mut builder, framebuffer);
@@ -159,7 +159,7 @@ fn inline_particles_cmds(
     pipeline: Arc<GraphicsPipeline>,
     vertex_buffer: &Subbuffer<[PointParticle]>,
     push_constants: ParticleVertexPushConstants,
-    descriptor_set: Arc<PersistentDescriptorSet>,
+    descriptor_set: Arc<DescriptorSet>,
 ) {
     let buffer_count = vertex_buffer.len() as u32;
     let layout = pipeline.layout().clone();
@@ -174,9 +174,13 @@ fn inline_particles_cmds(
         .bind_vertex_buffers(0, vertex_buffer.clone())
         .unwrap()
         .bind_descriptor_sets(PipelineBindPoint::Graphics, layout, 0, descriptor_set)
-        .unwrap()
-        .draw(buffer_count, 1, 0, 0)
-        .expect("Failed to draw particle subpass");
+        .unwrap();
+    // SAFETY: Vertex buffer count and pipeline inputs match
+    unsafe {
+        builder
+            .draw(buffer_count, 1, 0, 0)
+            .expect("Failed to draw particle subpass")
+    };
 }
 
 fn inline_fractal_cmds(
@@ -191,11 +195,11 @@ fn inline_fractal_cmds(
 
     let pipeline = engine.fractal_pipeline().clone();
     let layout = pipeline.layout().clone();
-    let descriptor_set = PersistentDescriptorSet::new(
-        engine.descriptor_pool(),
+    let descriptor_set = DescriptorSet::new(
+        engine.descriptor_pool().clone(),
         layout
             .set_layouts()
-            .get(0) // 0 is the index of the descriptor set layout we want
+            .first() // 0 is the index of the descriptor set layout we want
             .expect("Failed to get fractal descriptor set layout")
             .clone(),
         [
@@ -216,8 +220,11 @@ fn inline_fractal_cmds(
         .push_constants(layout.clone(), 0, push_constants)
         .unwrap()
         .bind_descriptor_sets(PipelineBindPoint::Graphics, layout, 0, descriptor_set)
-        .unwrap()
-        // Draw 4 static vertices (entire view quad)
-        .draw(4, 1, 0, 0)
-        .expect("Failed to draw fractal subpass");
+        .unwrap();
+    // SAFETY: Drawing 4 static vertices for a fullscreen quad
+    unsafe {
+        builder
+            .draw(4, 1, 0, 0)
+            .expect("Failed to draw fractal subpass")
+    };
 }

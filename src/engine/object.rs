@@ -23,7 +23,7 @@ use vulkano::command_buffer::{
     AutoCommandBufferBuilder, CommandBufferUsage, CopyBufferInfo, PrimaryCommandBufferAbstract,
 };
 use vulkano::descriptor_set::allocator::StandardDescriptorSetAllocator;
-use vulkano::descriptor_set::{PersistentDescriptorSet, WriteDescriptorSet};
+use vulkano::descriptor_set::{DescriptorSet, WriteDescriptorSet};
 use vulkano::device::{Device, Queue};
 use vulkano::memory::allocator::{AllocationCreateInfo, MemoryTypeFilter};
 use vulkano::pipeline::compute::ComputePipelineCreateInfo;
@@ -112,10 +112,10 @@ pub struct Fractal {
 }
 pub struct Particles {
     pub scheme_buffer: Subbuffer<Scheme>,
-    pub compute_descriptor_set: Arc<PersistentDescriptorSet>,
+    pub compute_descriptor_set: Arc<DescriptorSet>,
     pub compute_pipeline: Arc<ComputePipeline>,
     pub frag_shader: Arc<ShaderModule>,
-    pub graphics_descriptor_set: Arc<PersistentDescriptorSet>,
+    pub graphics_descriptor_set: Arc<DescriptorSet>,
     pub graphics_pipeline: Arc<GraphicsPipeline>,
     pub vert_shader: Arc<ShaderModule>,
     pub vertex_buffers: ParticleBuffersTriplet,
@@ -248,7 +248,7 @@ impl Particles {
             .write()
             .expect("Failed to initialize color scheme buffer") = app_config.color_schemes[0];
         let graphics_descriptor_set = Self::new_graphics_descriptor(
-            &allocators.descriptor_set,
+            allocators.descriptor_set.clone(),
             &graphics_pipeline,
             scheme_buffer.clone(),
             config_constants.clone(),
@@ -261,7 +261,7 @@ impl Particles {
         // Create a new descriptor set for binding particle storage buffers
         // Required to access layout() method
         let compute_descriptor_set = Self::new_compute_descriptor(
-            &allocators.descriptor_set,
+            allocators.descriptor_set.clone(),
             &compute_pipeline,
             &vertex_buffers,
             config_constants,
@@ -286,15 +286,15 @@ impl Particles {
 
     // Helpers for creating particle desciptor sets
     fn new_graphics_descriptor(
-        allocator: &StandardDescriptorSetAllocator,
+        allocator: Arc<StandardDescriptorSetAllocator>,
         pipeline: &Arc<GraphicsPipeline>,
         scheme: Subbuffer<Scheme>,
         config_constants: Subbuffer<ConfigConstants>,
         runtime_constants: Subbuffer<RuntimeConstants>,
-    ) -> Arc<PersistentDescriptorSet> {
-        PersistentDescriptorSet::new(
+    ) -> Arc<DescriptorSet> {
+        DescriptorSet::new(
             allocator,
-            pipeline.layout().set_layouts().get(0).unwrap().clone(),
+            pipeline.layout().set_layouts().first().unwrap().clone(),
             [
                 WriteDescriptorSet::buffer(0, scheme),
                 WriteDescriptorSet::buffer(1, config_constants),
@@ -305,17 +305,17 @@ impl Particles {
         .expect("Failed to create particle graphics descriptor set")
     }
     fn new_compute_descriptor(
-        allocator: &StandardDescriptorSetAllocator,
+        allocator: Arc<StandardDescriptorSetAllocator>,
         pipeline: &Arc<ComputePipeline>,
         vertex_buffers: &ParticleBuffersTriplet,
         config_constants: Subbuffer<ConfigConstants>,
-    ) -> Arc<PersistentDescriptorSet> {
-        PersistentDescriptorSet::new(
+    ) -> Arc<DescriptorSet> {
+        DescriptorSet::new(
             allocator,
             pipeline
                 .layout()
                 .set_layouts()
-                .get(0) // 0 is the index of the descriptor set layout we want
+                .first() // 0 is the index of the descriptor set layout we want
                 .unwrap()
                 .clone(),
             [
@@ -400,7 +400,7 @@ fn device_local_buffer_from_transfer<T: bytemuck::Pod + std::marker::Send + std:
 
     // Create one-time command to copy between the buffers.
     let mut cbb = AutoCommandBufferBuilder::primary(
-        &allocators.command_buffer,
+        allocators.command_buffer.clone(),
         queue.queue_family_index(),
         CommandBufferUsage::OneTimeSubmit,
     )

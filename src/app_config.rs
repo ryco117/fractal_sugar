@@ -202,10 +202,7 @@ pub fn parse_file(filepath: &str) -> anyhow::Result<AppConfig> {
             if max_speed > 0. {
                 max_speed
             } else {
-                anyhow::bail!(
-                    "`max_speed` must be a positive number, was given: {}",
-                    max_speed
-                );
+                anyhow::bail!("`max_speed` must be a positive number, was given: {max_speed}");
             }
         }
         None => DEFAULT_MAX_SPEED,

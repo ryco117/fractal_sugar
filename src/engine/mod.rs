@@ -28,7 +28,7 @@ use vulkano::command_buffer::SecondaryAutoCommandBuffer;
 use vulkano::descriptor_set::allocator::{
     StandardDescriptorSetAllocator, StandardDescriptorSetAllocatorCreateInfo,
 };
-use vulkano::descriptor_set::PersistentDescriptorSet;
+use vulkano::descriptor_set::DescriptorSet;
 use vulkano::device::{Device, Queue};
 use vulkano::image::view::ImageView;
 use vulkano::image::{Image, ImageCreateInfo, ImageUsage};
@@ -42,7 +42,7 @@ use vulkano::sync::GpuFuture;
 use vulkano::{Validated, VulkanError};
 use winit::dpi::{LogicalSize, PhysicalSize};
 use winit::event_loop::EventLoop;
-use winit::window::{Fullscreen, Icon, Window, WindowBuilder};
+use winit::window::{Fullscreen, Icon, Window, WindowAttributes};
 
 pub mod core;
 mod object;
@@ -72,8 +72,8 @@ pub struct DrawData {
 
 pub struct Allocators {
     memory: Arc<StandardMemoryAllocator>,
-    descriptor_set: StandardDescriptorSetAllocator,
-    command_buffer: StandardCommandBufferAllocator,
+    descriptor_set: Arc<StandardDescriptorSetAllocator>,
+    command_buffer: Arc<StandardCommandBufferAllocator>,
     uniform_buffer: SubbufferAllocator,
 }
 
@@ -101,23 +101,27 @@ impl Engine {
         icon: Option<Icon>,
     ) -> Self {
         // Create the window! Set some basic properties and construct the result.
-        let window = WindowBuilder::new()
-            .with_inner_size(LogicalSize::new(DEFAULT_WIDTH, DEFAULT_HEIGHT))
-            .with_title("fractal_sugar")
-            .with_window_icon(icon)
-            .with_fullscreen(if app_config.launch_fullscreen {
-                Some(Fullscreen::Borderless(None))
-            } else {
-                None
-            })
-            .build(event_loop)
+        #[allow(deprecated)]
+        let window = event_loop
+            .create_window(
+                WindowAttributes::default()
+                    .with_inner_size(LogicalSize::new(DEFAULT_WIDTH, DEFAULT_HEIGHT))
+                    .with_title("fractal_sugar")
+                    .with_window_icon(icon)
+                    .with_fullscreen(if app_config.launch_fullscreen {
+                        Some(Fullscreen::Borderless(None))
+                    } else {
+                        None
+                    }),
+            )
             .expect("Failed to create window");
 
         // Create instance with extensions required for windowing (and optional debugging layers).
         let instance = {
             let library =
                 vulkano::VulkanLibrary::new().expect("Could not determine Vulkan library to use.");
-            let enabled_extensions = Surface::required_extensions(event_loop).expect("Failed to determine required extensions for the surface");
+            let enabled_extensions = Surface::required_extensions(event_loop)
+                .expect("Failed to determine required extensions for the surface");
             Instance::new(
                 library,
                 InstanceCreateInfo {
@@ -297,10 +301,7 @@ impl Engine {
             image_index,
             suboptimal,
             acquire_future,
-        } = match self.swapchain.acquire_next_image() {
-            Ok(tuple) => tuple,
-            Err(e) => return Err(e),
-        };
+        } = self.swapchain.acquire_next_image()?;
 
         // Create a one-time-submit command buffer for this frame
         let colored_sugar_commands = {
@@ -337,13 +338,13 @@ impl Engine {
     pub fn app_constants(&self) -> &Subbuffer<ConfigConstants> {
         &self.app_constants
     }
-    pub fn compute_descriptor_set(&self) -> &Arc<PersistentDescriptorSet> {
+    pub fn compute_descriptor_set(&self) -> &Arc<DescriptorSet> {
         &self.particles.compute_descriptor_set
     }
     pub fn compute_pipeline(&self) -> &Arc<ComputePipeline> {
         &self.particles.compute_pipeline
     }
-    pub fn descriptor_pool(&self) -> &StandardDescriptorSetAllocator {
+    pub fn descriptor_pool(&self) -> &Arc<StandardDescriptorSetAllocator> {
         &self.allocators.descriptor_set
     }
     pub fn fractal_pipeline(&self) -> &Arc<GraphicsPipeline> {
@@ -352,7 +353,7 @@ impl Engine {
     pub fn gui_pass(&self) -> Subpass {
         Subpass::from(self.render_pass.clone(), 2).unwrap()
     }
-    pub fn particle_descriptor_set(&self) -> &Arc<PersistentDescriptorSet> {
+    pub fn particle_descriptor_set(&self) -> &Arc<DescriptorSet> {
         &self.particles.graphics_descriptor_set
     }
     pub fn particle_pipeline(&self) -> &Arc<GraphicsPipeline> {
@@ -561,14 +562,14 @@ impl Allocators {
 
         Self {
             memory,
-            descriptor_set: StandardDescriptorSetAllocator::new(
+            descriptor_set: Arc::new(StandardDescriptorSetAllocator::new(
                 device.clone(),
                 StandardDescriptorSetAllocatorCreateInfo::default(),
-            ),
-            command_buffer: StandardCommandBufferAllocator::new(
+            )),
+            command_buffer: Arc::new(StandardCommandBufferAllocator::new(
                 device.clone(),
                 StandardCommandBufferAllocatorCreateInfo::default(),
-            ),
+            )),
             uniform_buffer,
         }
     }

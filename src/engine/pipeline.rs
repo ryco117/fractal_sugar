@@ -66,11 +66,7 @@ pub fn create_particle(
         None,
         GraphicsPipelineCreateInfo {
             stages,
-            vertex_input_state: Some(
-                PointParticle::per_vertex()
-                    .definition(&vs.info().input_interface)
-                    .unwrap(),
-            ), // Describes the layout of the vertex input.
+            vertex_input_state: Some(PointParticle::per_vertex().definition(&vs).unwrap()), // Describes the layout of the vertex input.
             input_assembly_state: Some(InputAssemblyState {
                 topology: PrimitiveTopology::PointList,
                 ..InputAssemblyState::default()

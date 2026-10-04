@@ -25,7 +25,7 @@ use vulkano::command_buffer::SecondaryAutoCommandBuffer;
 use vulkano::device::Queue;
 use vulkano::render_pass::Subpass;
 use vulkano::swapchain::{Surface, Swapchain};
-use winit::{event::WindowEvent, event_loop::EventLoop};
+use winit::{event::WindowEvent, event_loop::ActiveEventLoop};
 
 use crate::app_config::{AppConfig, Scheme};
 use crate::engine::{ConfigConstants, Engine};
@@ -325,7 +325,7 @@ impl AppOverlay {
         surface: Arc<Surface>,
         swapchain: &Arc<Swapchain>,
         queue: Arc<Queue>,
-        event_loop: &EventLoop<()>,
+        event_loop: &ActiveEventLoop,
         subpass: Subpass,
         app_config: &AppConfig,
     ) -> Self {

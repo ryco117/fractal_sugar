@@ -18,16 +18,17 @@
 
 // Ensure Windows release builds are not console apps.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+// Includes
 use std::time::Instant;
 
 use app_overlay::AppOverlay;
 #[cfg(all(not(debug_assertions), target_os = "windows"))]
 use companion_console::ConsoleState;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
-use winit::event::{
-    ElementState, Event, KeyboardInput, MouseButton, MouseScrollDelta, VirtualKeyCode, WindowEvent,
-};
-use winit::event_loop::{ControlFlow, EventLoop};
+use winit::event::{ElementState, Event, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::Fullscreen;
 
 use engine::core::{RecreateSwapchainResult, WindowSurface};
@@ -137,7 +138,8 @@ struct FractalSugar {
     color_schemes: Vec<Scheme>,
     color_scheme_names: Vec<String>,
 
-    app_overlay: AppOverlay,
+    app_overlay: Option<AppOverlay>,
+    init_app_config: Option<AppConfig>,
     engine: Engine,
     event_loop: Option<EventLoop<()>>,
 
@@ -189,7 +191,7 @@ impl FractalSugar {
             let ico_list = ico::IconDir::read(ico_reader).unwrap();
             let ico = ico_list
                 .entries()
-                .get(0)
+                .first()
                 .expect("Icon doesn't have any layers");
             let image = ico.decode().unwrap();
 
@@ -207,10 +209,13 @@ impl FractalSugar {
         };
 
         // Create global event loop to manage window events.
-        let event_loop = EventLoop::new();
+        let event_loop = EventLoop::new().expect("Failed to create event loop");
 
         // Initialize game state so that the engine can leverage default values.
         let game_state = GameState::default();
+
+        // Clone app_config before it gets partially moved, for later AppOverlay initialization.
+        let app_config_clone = app_config.clone();
 
         // Use Engine helper to initialize Vulkan instance
         let engine =
@@ -227,19 +232,11 @@ impl FractalSugar {
             last_mouse_movement: Instant::now(),
         };
 
-        let config_window = AppOverlay::new(
-            engine.surface().clone(),
-            engine.swapchain(),
-            engine.queue().clone(),
-            &event_loop,
-            engine.gui_pass(),
-            &app_config,
-        );
-
         Self {
             color_schemes: app_config.color_schemes,
             color_scheme_names: app_config.color_scheme_names,
-            app_overlay: config_window,
+            app_overlay: None,
+            init_app_config: Some(app_config_clone),
             engine,
             event_loop: Some(event_loop),
             audio: AudioManager::default(),
@@ -257,23 +254,45 @@ impl FractalSugar {
         self.event_loop
             .take()
             .unwrap()
-            .run(move |event, _, control_flow| match event {
-                // All UI events have been handled (i.e., executes once per frame).
-                Event::MainEventsCleared => self.tock_frame(),
+            .run(move |event, event_loop| match event {
+                // Initialize components that require ActiveEventLoop on first resume.
+                Event::Resumed => {
+                    if self.app_overlay.is_none() {
+                        let app_config = self
+                            .init_app_config
+                            .take()
+                            .expect("AppConfig missing for overlay initialization");
+                        self.app_overlay = Some(AppOverlay::new(
+                            self.engine.surface().clone(),
+                            self.engine.swapchain(),
+                            self.engine.queue().clone(),
+                            event_loop,
+                            self.engine.gui_pass(),
+                            &app_config,
+                        ));
+                    }
+                    event_loop.set_control_flow(ControlFlow::Poll);
+                }
 
                 Event::WindowEvent { event, .. } => {
                     let mut handle_event = true;
-                    if self.app_overlay.visible() {
-                        // Determine if this event should be handled by the config window.
-                        handle_event = !self.app_overlay.handle_input(&event);
+                    if let Some(overlay) = &mut self.app_overlay {
+                        if overlay.visible() {
+                            // Determine if this event should be handled by the config window.
+                            handle_event = !overlay.handle_input(&event);
+                        }
                     }
 
                     if handle_event {
-                        self.handle_window_event(&event, control_flow);
+                        self.handle_window_event(&event, event_loop);
                     }
                 }
                 _ => {}
             })
+            .expect("Event loop error");
+
+        // Only reached on platforms where run() can return (non-desktop)
+        std::process::exit(0)
     }
 
     // Update per-frame state and draw to window
@@ -296,7 +315,7 @@ impl FractalSugar {
         // If cursor is visible and has been stationary then hide it
         let window = surface.window();
         if self.game_state.is_cursor_visible
-            && !self.app_overlay.visible()
+            && self.app_overlay.as_ref().is_none_or(|o| !o.visible())
             && self.window_state.is_focused
             && self
                 .window_state
@@ -328,14 +347,16 @@ impl FractalSugar {
         let draw_data = self.next_shader_data(delta_time, self.engine.window().inner_size());
 
         // Get an optional command buffer to render the GUI
-        let gui_command_buffer = if self.app_overlay.visible() {
+        let gui_command_buffer = if self.app_overlay.as_ref().is_some_and(AppOverlay::visible) {
             // Render the config as an overlay
-            self.app_overlay.draw(
-                &mut self.engine,
-                &self.color_scheme_names,
-                &mut self.color_schemes,
-                &mut self.game_state.color_scheme_index,
-            )
+            self.app_overlay.as_mut().and_then(|o| {
+                o.draw(
+                    &mut self.engine,
+                    &self.color_scheme_names,
+                    &mut self.color_schemes,
+                    &mut self.game_state.color_scheme_index,
+                )
+            })
         } else {
             None
         };
@@ -351,6 +372,9 @@ impl FractalSugar {
         };
 
         self.window_state.recreate_swapchain |= self.engine.present(future) || suboptimal;
+
+        // Schedule the next frame to be drawn.
+        self.engine.window().request_redraw();
     }
 
     // Helper for receiving the latest audio state from the input stream
@@ -440,10 +464,10 @@ impl FractalSugar {
     }
 
     // Update the window and game state from keyboard inputs
-    fn handle_keyboard_input(&mut self, keycode: VirtualKeyCode, control_flow: &mut ControlFlow) {
+    fn handle_keyboard_input(&mut self, keycode: KeyCode, event_loop: &ActiveEventLoop) {
         match keycode {
             // Handle fullscreen toggle (F11)
-            VirtualKeyCode::F11 => {
+            KeyCode::F11 => {
                 if self.window_state.is_fullscreen {
                     self.engine.window().set_fullscreen(None);
                     self.window_state.is_fullscreen = false;
@@ -456,7 +480,7 @@ impl FractalSugar {
             }
 
             // Handle Escape key
-            VirtualKeyCode::Escape => {
+            KeyCode::Escape => {
                 if self.window_state.is_fullscreen {
                     // Leave fullscreen
                     self.engine.window().set_fullscreen(None);
@@ -464,12 +488,12 @@ impl FractalSugar {
                 } else {
                     // Exit window loop
                     println!("The Escape key was pressed, exiting");
-                    *control_flow = ControlFlow::Exit;
+                    event_loop.exit();
                 }
             }
 
             // Handle Space bar for toggling Kaleidoscope effect
-            VirtualKeyCode::Space => {
+            KeyCode::Space => {
                 use KaleidoscopeDirection::{Backward, BackwardComplete, Forward, ForwardComplete};
                 self.game_state.kaleidoscope_dir = match self.game_state.kaleidoscope_dir {
                     Forward | ForwardComplete => Backward,
@@ -478,7 +502,7 @@ impl FractalSugar {
             }
 
             // Handle toggling of Jello mode (i.e., fixing particles to positions)
-            VirtualKeyCode::J => {
+            KeyCode::KeyJ => {
                 self.game_state.fix_particles = match self.game_state.fix_particles {
                     ParticleTension::None => ParticleTension::Spring,
                     ParticleTension::Spring => ParticleTension::None,
@@ -486,7 +510,7 @@ impl FractalSugar {
             }
 
             // Handle toggling of particle rendering.
-            VirtualKeyCode::P => {
+            KeyCode::KeyP => {
                 // Toggle value stored in CPU memory.
                 self.game_state.runtime_constants.render_particles =
                     !self.game_state.runtime_constants.render_particles;
@@ -501,14 +525,15 @@ impl FractalSugar {
             }
 
             // Handle toggling of stationary particle visibility.
-            VirtualKeyCode::H => {
+            KeyCode::KeyH => {
                 // Tell overlay to update the state.
-                self.app_overlay
-                    .toggle_hide_stationary_particles(&mut self.engine);
+                if let Some(overlay) = &mut self.app_overlay {
+                    overlay.toggle_hide_stationary_particles(&mut self.engine);
+                }
             }
 
             // Handle toggling of alternate colors
-            VirtualKeyCode::Minus => {
+            KeyCode::Minus => {
                 self.game_state.alternate_colors = match self.game_state.alternate_colors {
                     AlternateColors::Inverse => AlternateColors::Normal,
                     AlternateColors::Normal => AlternateColors::Inverse,
@@ -516,12 +541,12 @@ impl FractalSugar {
             }
 
             // Handle toggling of 3D particles
-            VirtualKeyCode::D => {
+            KeyCode::KeyD => {
                 self.game_state.particles_are_3d = !self.game_state.particles_are_3d;
             }
 
             // Tab through different color schemes / palattes ?
-            VirtualKeyCode::Tab => {
+            KeyCode::Tab => {
                 self.game_state.color_scheme_index =
                     (self.game_state.color_scheme_index + 1) % self.color_schemes.len();
                 self.engine
@@ -529,13 +554,21 @@ impl FractalSugar {
             }
 
             // Toggle display of config window
-            VirtualKeyCode::C => self.app_overlay.toggle_config(),
+            KeyCode::KeyC => {
+                if let Some(overlay) = &mut self.app_overlay {
+                    overlay.toggle_config();
+                }
+            }
 
             // Toggle display of help window
-            VirtualKeyCode::F1 => self.app_overlay.toggle_help(),
+            KeyCode::F1 => {
+                if let Some(overlay) = &mut self.app_overlay {
+                    overlay.toggle_help();
+                }
+            }
 
             // Toggle audio-responsiveness
-            VirtualKeyCode::R => {
+            KeyCode::KeyR => {
                 use cpal::traits::StreamTrait;
                 self.game_state.audio_responsive = !self.game_state.audio_responsive;
 
@@ -555,7 +588,7 @@ impl FractalSugar {
 
             // Handle toggling the companion-console.
             #[cfg(all(not(debug_assertions), target_os = "windows"))]
-            VirtualKeyCode::Return => {
+            KeyCode::Enter => {
                 if let Some(console_state) = &mut self.console_state {
                     if console_state.visible {
                         console_state.hide();
@@ -566,25 +599,25 @@ impl FractalSugar {
             }
 
             // Set different fractal types.
-            VirtualKeyCode::Key0 => self.set_distance_estimate_id(0),
-            VirtualKeyCode::Key1 => self.set_distance_estimate_id(1),
-            VirtualKeyCode::Key2 => self.set_distance_estimate_id(2),
-            VirtualKeyCode::Key3 => self.set_distance_estimate_id(3),
-            VirtualKeyCode::Key4 => self.set_distance_estimate_id(4),
-            VirtualKeyCode::Key5 => self.set_distance_estimate_id(5),
-            VirtualKeyCode::Key6 => self.set_distance_estimate_id(6),
+            KeyCode::Digit0 => self.set_distance_estimate_id(0),
+            KeyCode::Digit1 => self.set_distance_estimate_id(1),
+            KeyCode::Digit2 => self.set_distance_estimate_id(2),
+            KeyCode::Digit3 => self.set_distance_estimate_id(3),
+            KeyCode::Digit4 => self.set_distance_estimate_id(4),
+            KeyCode::Digit5 => self.set_distance_estimate_id(5),
+            KeyCode::Digit6 => self.set_distance_estimate_id(6),
 
             // No-op
             _ => {}
         }
     }
 
-    fn handle_window_event(&mut self, event: &WindowEvent, control_flow: &mut ControlFlow) {
+    fn handle_window_event(&mut self, event: &WindowEvent, event_loop: &ActiveEventLoop) {
         match *event {
             // Handle window close
             WindowEvent::CloseRequested => {
                 println!("The close button was pressed, exiting");
-                *control_flow = ControlFlow::Exit;
+                event_loop.exit();
             }
 
             // Handle resize
@@ -592,14 +625,14 @@ impl FractalSugar {
 
             // Handle some keyboard input
             WindowEvent::KeyboardInput {
-                input:
-                    KeyboardInput {
+                event:
+                    KeyEvent {
                         state: ElementState::Pressed,
-                        virtual_keycode: Some(keycode),
+                        physical_key: PhysicalKey::Code(keycode),
                         ..
                     },
                 ..
-            } => self.handle_keyboard_input(keycode, control_flow),
+            } => self.handle_keyboard_input(keycode, event_loop),
 
             // Track window focus in a state var.
             WindowEvent::Focused(focused) => {
@@ -648,6 +681,9 @@ impl FractalSugar {
                 };
                 self.game_state.cursor_force_mult *= (SCROLL_SENSITIVITY * delta).exp();
             }
+
+            // All UI events have been handled (i.e., executes once per frame).
+            WindowEvent::RedrawRequested => self.tock_frame(),
 
             _ => {}
         }
@@ -732,7 +768,7 @@ impl FractalSugar {
                 }
             }
             _ => {}
-        };
+        }
     }
 
     // Create the push-constant data for the respective shaders from the current game state.

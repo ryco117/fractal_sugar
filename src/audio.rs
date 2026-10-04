@@ -283,7 +283,14 @@ fn transfer_loopback_chunks_for_processing(
                 Err(_) => println!("Audio-processor receiver disconnected.."),
             }
         },
-        |e| panic!("Error on audio input stream: {e:?}"),
+        |e| {
+            if e.kind() == cpal::ErrorKind::Xrun {
+                // Buffer underrun/overrun: transient, non-fatal — skip.
+                eprintln!("Buffer underrun/overrun: {e}");
+            } else {
+                panic!("Error on audio input stream: {e}");
+            }
+        },
         None,
     ) {
         // Stream was created successfully

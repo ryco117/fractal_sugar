@@ -16,16 +16,15 @@ companion_console = { git = "https://github.com/ryco117/companion_console.git", 
 cpal = "0.18.2"
 crossbeam-channel = "0.5.17"
 css-color-parser = "0.1.2"
-egui = "0.36.2"
+egui = "0.31.1"
 egui_winit_vulkano = "0.28.0"
 ico = "0.5.0"
 rustfft = "6.4.1"
 serde = { version = "1.0.229", features = ["derive"] }
 smallvec = "1.16.2"
-toml = "1.1.6+spec-1.1.0"
+toml = "1.1.6"
 vulkano = "0.35.2"
 vulkano-shaders = "0.35.0"
-vulkano-win = "0.34.0"
 winit = "0.30.13"
 
 [profile.release]
