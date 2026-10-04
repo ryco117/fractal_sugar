@@ -297,6 +297,9 @@ impl FractalSugar {
 
     // Update per-frame state and draw to window
     fn tock_frame(&mut self) {
+        // Schedule the next frame to be drawn
+        self.engine.window().request_redraw();
+
         // Handle per-frame timing
         let now = Instant::now();
         let delta_time = now
@@ -372,9 +375,6 @@ impl FractalSugar {
         };
 
         self.window_state.recreate_swapchain |= self.engine.present(future) || suboptimal;
-
-        // Schedule the next frame to be drawn.
-        self.engine.window().request_redraw();
     }
 
     // Helper for receiving the latest audio state from the input stream
@@ -574,6 +574,7 @@ impl FractalSugar {
 
                 if self.game_state.audio_responsive {
                     self.audio.recreate_stream();
+                    self.engine.window().request_redraw();
                 } else {
                     // Ensure audio-state comes to a rest
                     self.audio.state.latest_volume = 0.;
@@ -990,7 +991,7 @@ impl AudioManager {
         let (tx, receiver) = crossbeam_channel::bounded(MAX_MESSAGE_BUFFER_COUNT);
         Self {
             receiver,
-            capture_stream: audio::process_loopback_audio_and_send(tx),
+            capture_stream: audio::process_loopback_audio_and_send(tx, audio::PRINT_SPECTRUM),
             state: LocalAudioState::default(),
         }
     }
@@ -999,6 +1000,6 @@ impl AudioManager {
     pub fn recreate_stream(&mut self) {
         let (tx, receiver) = crossbeam_channel::bounded(MAX_MESSAGE_BUFFER_COUNT);
         self.receiver = receiver;
-        self.capture_stream = audio::process_loopback_audio_and_send(tx);
+        self.capture_stream = audio::process_loopback_audio_and_send(tx, audio::PRINT_SPECTRUM);
     }
 }

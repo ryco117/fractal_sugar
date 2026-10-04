@@ -309,11 +309,17 @@ impl Engine {
             renderer::create_render_commands(self, &framebuffer, draw_data, gui_command_buffer)
         };
 
-        // Create synchronization future for rendering the current frame
+        // Create synchronization future for rendering the current frame.
+        // Signal a semaphore after execution so that `then_swapchain_present` (called in
+        // `present()`) can wait on it — without this, `PresentFuture::build_submission` receives
+        // a `CommandBuffer` builder, flushes it without a signal semaphore, and passes empty
+        // wait-semaphores to `vkQueuePresentKHR`, causing SYNC-HAZARD-PRESENT-AFTER-WRITE.
         let future = acquire_future
             // Execute the one-time command buffer
             .then_execute(self.queue.clone(), colored_sugar_commands)
             .unwrap()
+            // Signal a semaphore so the present can wait for render completion.
+            .then_signal_semaphore()
             .boxed();
 
         Ok((future, suboptimal))

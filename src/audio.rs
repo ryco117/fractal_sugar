@@ -28,7 +28,8 @@ use crate::my_math::{Vector2, Vector3, Vector4};
 use crate::space_filling_curves;
 use crate::space_filling_curves::{cube::curve_to_cube_n, square::curve_to_square_n};
 
-const PRINT_SPECTRUM: bool = true;
+// TODO: Replace with command line argument to disable.
+pub const PRINT_SPECTRUM: bool = true;
 
 // Set some constants for scaling frequencies to sound/appear more linear.
 pub const BASS_POW: f32 = 0.84;
@@ -117,6 +118,7 @@ fn spawn_audio_processing_thread(
     sample_rate: f32,
     tx: Sender<State>,
     rx_acc: Receiver<Vec<Complex<f32>>>,
+    print_spectrum: bool,
 ) {
     std::thread::spawn(move || {
         // Calculate some processing constants outside loop
@@ -185,7 +187,7 @@ fn spawn_audio_processing_thread(
             }
 
             // Optionally print frequency-spectrum to console
-            if PRINT_SPECTRUM {
+            if print_spectrum {
                 const DISPLAY_FFT_SIZE: usize = 64;
                 let mut display_bins: [f32; DISPLAY_FFT_SIZE] = [0.; DISPLAY_FFT_SIZE];
                 let display_start_index = hertz_to_index(30., size, frequency_resolution);
@@ -307,7 +309,7 @@ fn transfer_loopback_chunks_for_processing(
 
 // Determine audio-out device and send the processed audio stream back to caller
 // through the given asynchronous channel.
-pub fn process_loopback_audio_and_send(tx: Sender<State>) -> cpal::Stream {
+pub fn process_loopback_audio_and_send(tx: Sender<State>, print_spectrum: bool) -> cpal::Stream {
     // Create CPAL default instance
     let audio_host = cpal::default_host();
 
@@ -336,7 +338,7 @@ pub fn process_loopback_audio_and_send(tx: Sender<State>) -> cpal::Stream {
 
     // Create an accumulator channel to compose enough bytes for a reasonable FFT
     let (tx_acc, rx_acc) = bounded(4);
-    spawn_audio_processing_thread(sample_rate, tx, rx_acc);
+    spawn_audio_processing_thread(sample_rate, tx, rx_acc, print_spectrum);
 
     // Create and return loopback capture stream
     transfer_loopback_chunks_for_processing(&default_audio_out, &audio_config, tx_acc)
