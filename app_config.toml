@@ -2,37 +2,50 @@
 # Every field in this file is optional. A reasonable default value is used if a field is not present.
 
 # Toggles whether to launch the application into fullscreen. Default is `false`.
-launch_fullscreen = true
+# launch_fullscreen = false
 
 # Toggles whether to launch with the Help overlay-window visible. Default is `true`.
-launch_help_visible = false
+# launch_help_visible = true
+
+# Toggles whether to launch with the 'jello' effect on particles (spring tension). Default is `true`.
+# launch_jello_mode = true
+
+# Toggles whether to launch with particles in 3D mode. Default is `false` (2D mode).
+# launch_particles_3d = false
+
+# The name of the color scheme to use at launch. Must match a name defined below in `[[color_schemes]]`.
+# Defaults to the first color scheme if not specified, or the name is not found.
+# starting_color_scheme = "Classic"
+
+# The fractal to display at launch. Valid values are 0 (no fractal) through 6. Default is 4.
+# starting_fractal = 4
 
 # The maximum particle speed. Default value is 7.0.
-max_speed = 6
-
-# The number of particles to simulate. Default value is 1_250_000.
-particle_count = 3_000_000
-
-# The diameter in pixels of each particle. Larger values may appear better on high resolution/DPI devices. Default is 2.0.
-point_size = 3.0
+# max_speed = 7.0
 
 # The spring coefficient `k` in Hooke's Law `F_s = -kx` used for particle spring-tension. Default value is 75.0.
-spring_coefficient = 60
-
-# Toggles whether to hide stationary particles. Default value is `false`.
-hide_stationary_particles = false
-
-# Toggles whether to render a colored background or simply black (disabled). Default value is `false`.
-disable_background = false
-
-# The vertical field-of-view in degrees. Default value is 72.0.
-vertical_fov = 75
+# spring_coefficient = 75.0
 
 # The scale factor to apply to the default. Default value is 1.0.
-friction_scale = 1.8
+# friction_scale = 1.0
+
+# The number of particles to simulate. Default value is `1_250_000`, and can be formatted with or without underscores for readability.
+# particle_count = 1_250_000
+
+# The diameter in pixels of each particle. Larger values may appear better on high resolution/DPI devices. Default is 2.0.
+# point_size = 2.0
+
+# Toggles whether to hide stationary particles. Default value is `false`.
+# hide_stationary_particles = false
+
+# Toggles whether to render a colored background or simply black (disabled). Default value is `false`.
+# disable_background = false
 
 # The decibel adjustment to apply to the incoming audio. Default value is -20.0.
-audio_scale = -19
+# audio_scale = -20.0
+
+# The vertical field-of-view in degrees. Default value is 72.0.
+# vertical_fov = 72.0
 
 # This file can define a series of color schemes that may be applied to each particle.
 # Each color scheme requires a title, 4 speed-dependent color values, and 4 index-dependent color values.

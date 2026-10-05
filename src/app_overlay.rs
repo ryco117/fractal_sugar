@@ -278,7 +278,10 @@ fn create_help_ui(gui: &mut Gui, visible: &mut bool) {
                     Item("F11", "Toggle window fullscreen"),
                     Item("ESC", "If fullscreen, then enter windowed mode. Else, close the application"),
                     #[cfg(all(not(debug_assertions), target_os = "windows"))]
-                    Item("ENTER", "Toggle the visibility of the output command prompt"),
+                    Item(
+                        "ENTER",
+                        "Windows release builds only: toggle the visibility of the output command prompt",
+                    ),
                     Empty(),
                     Title("Overlay-Window Management"),
                     Item("F1", "Toggle visibility of this Help window"),

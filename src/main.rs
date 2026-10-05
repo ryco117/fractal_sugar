@@ -212,14 +212,30 @@ impl FractalSugar {
         let event_loop = EventLoop::new().expect("Failed to create event loop");
 
         // Initialize game state so that the engine can leverage default values.
-        let game_state = GameState::default();
+        let mut game_state = GameState::default();
+
+        // Apply launch options from config.
+        game_state.runtime_constants.distance_estimator_id = app_config.starting_fractal;
+        game_state.fix_particles = if app_config.launch_jello_mode {
+            ParticleTension::Spring
+        } else {
+            ParticleTension::None
+        };
+        game_state.particles_are_3d = app_config.launch_particles_3d;
 
         // Clone app_config before it gets partially moved, for later AppOverlay initialization.
         let app_config_clone = app_config.clone();
 
         // Use Engine helper to initialize Vulkan instance
-        let engine =
+        let mut engine =
             engine::Engine::new(&event_loop, &app_config, game_state.runtime_constants, icon);
+
+        // Apply starting color scheme (engine always initializes with index 0).
+        let starting_scheme_index = app_config.starting_color_scheme;
+        if starting_scheme_index != 0 {
+            game_state.color_scheme_index = starting_scheme_index;
+            engine.update_color_scheme(app_config.color_schemes[starting_scheme_index]);
+        }
 
         // State vars.
         engine.window().focus_window();
@@ -954,7 +970,7 @@ impl Default for GameState {
             kaleidoscope: 0.,
             kaleidoscope_dir: KaleidoscopeDirection::BackwardComplete,
             alternate_colors: AlternateColors::Normal,
-            particles_are_3d: false,
+            particles_are_3d: app_config::DEFAULT_PARTICLES_3D,
             color_scheme_index: 0,
             audio_responsive: true,
             runtime_constants: RuntimeConstants::default(),

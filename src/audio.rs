@@ -288,7 +288,7 @@ fn transfer_loopback_chunks_for_processing(
         |e| {
             if e.kind() == cpal::ErrorKind::Xrun {
                 // Buffer underrun/overrun: transient, non-fatal — skip.
-                eprintln!("Buffer underrun/overrun: {e}");
+                eprintln!("Warning: Buffer underrun/overrun: {e}");
             } else {
                 panic!("Error on audio input stream: {e}");
             }

@@ -23,7 +23,7 @@ The open source library [CPAL](https://github.com/rustaudio/cpal) is used to ret
 | **App-Window** | - |
 | F11 | Toggle window fullscreen |
 | ESC | If fullscreen, then enter windowed mode. Else, close the application |
-| ENTER | *Only Windows release builds:* Toggle the visibility of the output command prompt |
+| ENTER | *Windows release builds only:* Toggle the visibility of the output command prompt |
 | **Overlay-Window** | - |
 | F1 | Toggle visibility of this Help window |
 | C | Toggle visibility of the App Config window |

@@ -49,6 +49,10 @@ struct CustomScheme {
 struct TomlData {
     pub launch_fullscreen: Option<bool>,
     pub launch_help_visible: Option<bool>,
+    pub launch_jello_mode: Option<bool>,
+    pub launch_particles_3d: Option<bool>,
+    pub starting_color_scheme: Option<String>,
+    pub starting_fractal: Option<u32>,
 
     pub max_speed: Option<f32>,
     pub spring_coefficient: Option<f32>,
@@ -68,25 +72,32 @@ struct TomlData {
 
 // Hardcoded default values
 const DEFAULT_HELP_VISIBLE: bool = true;
+const DEFAULT_JELLO_MODE: bool = true;
+pub const DEFAULT_PARTICLES_3D: bool = false;
 const DEFAULT_MAX_SPEED: f32 = 7.;
 const DEFAULT_PARTICLE_COUNT: usize = 1_250_000;
 const DEFAULT_SPRING_COEFFICIENT: f32 = 75.;
 const DEFAULT_PARTICLE_POINT_SIZE: f32 = 2.;
-const DEAFULT_FRICTION_SCALE: f32 = 1.;
+const DEFAULT_FRICTION_SCALE: f32 = 1.;
 const DEFAULT_HIDE_STATIONARY_PARTICLES: bool = false;
 const DEFAULT_AUDIO_SCALE: f32 = -20.;
 const DEFAULT_VERTICAL_FOV: f32 = 72.; // 72 degrees of vertical FOV
+const DEFAULT_STARTING_FRACTAL: u32 = 4;
 
 #[derive(Clone)]
 pub struct AppConfig {
     pub launch_fullscreen: bool,
     pub launch_help_visible: bool,
+    pub launch_jello_mode: bool,
+    pub launch_particles_3d: bool,
+    pub starting_color_scheme: usize,
+    pub starting_fractal: u32,
 
     pub max_speed: f32,
     pub spring_coefficient: f32,
+    pub friction_scale: f32,
     pub particle_count: usize,
     pub point_size: f32,
-    pub friction_scale: f32,
     pub hide_stationary_particles: bool,
     pub disable_background: bool,
 
@@ -102,12 +113,16 @@ impl Default for AppConfig {
         Self {
             launch_fullscreen: bool::default(),
             launch_help_visible: DEFAULT_HELP_VISIBLE,
+            launch_jello_mode: DEFAULT_JELLO_MODE,
+            launch_particles_3d: DEFAULT_PARTICLES_3D,
+            starting_color_scheme: 0,
+            starting_fractal: DEFAULT_STARTING_FRACTAL,
 
             max_speed: DEFAULT_MAX_SPEED,
             spring_coefficient: DEFAULT_SPRING_COEFFICIENT,
+            friction_scale: DEFAULT_FRICTION_SCALE,
             particle_count: DEFAULT_PARTICLE_COUNT,
             point_size: DEFAULT_PARTICLE_POINT_SIZE,
-            friction_scale: DEAFULT_FRICTION_SCALE,
             hide_stationary_particles: DEFAULT_HIDE_STATIONARY_PARTICLES,
             disable_background: bool::default(),
 
@@ -183,6 +198,7 @@ pub fn parse_file(filepath: &str) -> anyhow::Result<AppConfig> {
     }
 
     let (color_schemes, color_scheme_names) = if schemes.is_empty() {
+        eprintln!("Warning: No color schemes found in the configuration file, defaulting to compile-time defaults.");
         assert_eq!(
             COLOR_SCHEMES.len(),
             COLOR_SCHEME_NAMES.len(),
@@ -222,7 +238,7 @@ pub fn parse_file(filepath: &str) -> anyhow::Result<AppConfig> {
         .unwrap_or(DEFAULT_PARTICLE_POINT_SIZE)
         .clamp(0., 16.);
 
-    let friction_scale = config.friction_scale.unwrap_or(DEAFULT_FRICTION_SCALE);
+    let friction_scale = config.friction_scale.unwrap_or(DEFAULT_FRICTION_SCALE);
 
     let audio_scale = {
         const DECIBEL_SCALE: f32 = std::f32::consts::LN_10 / 10.;
@@ -236,9 +252,37 @@ pub fn parse_file(filepath: &str) -> anyhow::Result<AppConfig> {
         * std::f32::consts::PI
         / 360.;
 
+    let starting_color_scheme = match config.starting_color_scheme {
+        Some(name) => color_scheme_names
+            .iter()
+            .position(|n| n.eq_ignore_ascii_case(&name))
+            .unwrap_or_else(|| {
+                eprintln!(
+                    "Warning: `starting_color_scheme` \"{name}\" not found, defaulting to index 0"
+                );
+                0
+            }),
+        None => 0,
+    };
+
+    let starting_fractal = match config.starting_fractal {
+        Some(id) => {
+            if id <= 6 {
+                id
+            } else {
+                anyhow::bail!("`starting_fractal` must be in range [0, 6], was given: {id}");
+            }
+        }
+        None => DEFAULT_STARTING_FRACTAL,
+    };
+
     Ok(AppConfig {
         launch_fullscreen: config.launch_fullscreen.unwrap_or_default(),
         launch_help_visible: config.launch_help_visible.unwrap_or(DEFAULT_HELP_VISIBLE),
+        launch_jello_mode: config.launch_jello_mode.unwrap_or(DEFAULT_JELLO_MODE),
+        launch_particles_3d: config.launch_particles_3d.unwrap_or(DEFAULT_PARTICLES_3D),
+        starting_color_scheme,
+        starting_fractal,
 
         max_speed,
         particle_count,
