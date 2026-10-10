@@ -12,6 +12,7 @@ embed-resource = "3.0.11"
 [dependencies]
 anyhow = "1.0.75"
 bytemuck = "1.14.0"
+clap = { version = "4.6.7", features = ["derive"] }
 companion_console = { git = "https://github.com/ryco117/companion_console.git", rev = "3797176" }
 cpal = "0.18.2"
 crossbeam-channel = "0.5.17"

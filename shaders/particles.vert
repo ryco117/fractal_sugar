@@ -67,7 +67,7 @@ void main() {
 	float speed = min(length(vel.xyz), config.max_speed);
 
 	if(config.hide_stationary_particles) {
-		const float minSpeedRatioVisible = 0.021;
+		const float minSpeedRatioVisible = 0.015;
 		const float normalizeSpeedVisibility = 1.0 / (1.0 - minSpeedRatioVisible);
 		float visibility = (speed/config.max_speed - minSpeedRatioVisible) * normalizeSpeedVisibility;
 		if(visibility > 0) {

@@ -188,6 +188,7 @@ impl std::convert::From<&CustomScheme> for Scheme {
 }
 
 pub fn parse_file(filepath: &str) -> anyhow::Result<AppConfig> {
+    // Parse the configuration file
     let config: TomlData = toml::from_str(&std::fs::read_to_string(filepath)?)?;
 
     let mut schemes: Vec<Scheme> = vec![];

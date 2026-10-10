@@ -28,9 +28,6 @@ use crate::my_math::{Vector2, Vector3, Vector4};
 use crate::space_filling_curves;
 use crate::space_filling_curves::{cube::curve_to_cube_n, square::curve_to_square_n};
 
-// TODO: Replace with command line argument to disable.
-pub const PRINT_SPECTRUM: bool = true;
-
 // Set some constants for scaling frequencies to sound/appear more linear.
 pub const BASS_POW: f32 = 0.84;
 pub const MIDS_POW: f32 = 0.75;
@@ -288,9 +285,9 @@ fn transfer_loopback_chunks_for_processing(
         |e| {
             if e.kind() == cpal::ErrorKind::Xrun {
                 // Buffer underrun/overrun: transient, non-fatal — skip.
-                eprintln!("Warning: Buffer underrun/overrun: {e}");
+                println!("Warning: Buffer underrun/overrun: {e}");
             } else {
-                panic!("Error on audio input stream: {e}");
+                eprintln!("Error on audio input stream: {e}");
             }
         },
         None,

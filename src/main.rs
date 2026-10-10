@@ -25,6 +25,7 @@ use std::time::Instant;
 use app_overlay::AppOverlay;
 #[cfg(all(not(debug_assertions), target_os = "windows"))]
 use companion_console::ConsoleState;
+use cpal::traits::StreamTrait as _;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, Event, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
@@ -132,6 +133,27 @@ struct AudioManager {
     pub receiver: crossbeam_channel::Receiver<audio::State>,
     pub capture_stream: cpal::Stream,
     pub state: LocalAudioState,
+    pub print_audio_info: bool,
+}
+const MAX_MESSAGE_BUFFER_COUNT: usize = 4;
+impl AudioManager {
+    // Create a default audio input stream and begin processing.
+    pub fn new(print_audio_info: bool) -> Self {
+        let (tx, receiver) = crossbeam_channel::bounded(MAX_MESSAGE_BUFFER_COUNT);
+        Self {
+            receiver,
+            capture_stream: audio::process_loopback_audio_and_send(tx, print_audio_info),
+            state: LocalAudioState::default(),
+            print_audio_info,
+        }
+    }
+
+    // Recreate the audio input stream.
+    pub fn recreate_stream(&mut self) {
+        let (tx, receiver) = crossbeam_channel::bounded(MAX_MESSAGE_BUFFER_COUNT);
+        self.receiver = receiver;
+        self.capture_stream = audio::process_loopback_audio_and_send(tx, self.print_audio_info);
+    }
 }
 
 struct FractalSugar {
@@ -151,38 +173,54 @@ struct FractalSugar {
     window_state: WindowState,
 }
 
+#[derive(clap::Parser)]
+#[command(author, version, about, long_about = None)]
+struct Cli {
+    /// Path to the TOML app configuration file. The default path is 'app_config.toml'
+    #[arg(short, long)]
+    config: Option<String>,
+
+    /// Print audio information and histogram to the console for debugging purposes
+    #[arg(short, long)]
+    print_audio: bool,
+
+    /// Launch the app with a visible console window. This is only available on Windows release builds.
+    #[arg(short = 'v', long)]
+    #[cfg(all(not(debug_assertions), target_os = "windows"))]
+    launch_visible_console: bool,
+}
+
 fn main() {
+    use clap::Parser as _;
+    let cli = Cli::parse();
+
+    // Determine the runtime app configuration
+    let app_config = {
+        let filepath = cli
+            .config
+            .as_ref()
+            .map_or("app_config.toml", String::as_str);
+        match app_config::parse_file(filepath) {
+            Ok(config) => config,
+            Err(e) => {
+                eprintln!("Failed to process custom color schemes file `{filepath}`: {e:?}");
+                AppConfig::default()
+            }
+        }
+    };
+
     // Initialize app instance
-    let fractal_sugar = FractalSugar::new();
+    let fractal_sugar = FractalSugar::new(app_config, cli.print_audio);
 
     // Endless app-loop
     fractal_sugar.run()
 }
 
 impl FractalSugar {
-    pub fn new() -> Self {
+    pub fn new(app_config: AppConfig, print_audio_info: bool) -> Self {
         // Windows-specific console clean-up. Important that this occurs before print statements for debugging
         #[cfg(all(not(debug_assertions), target_os = "windows"))]
         let console_state = ConsoleState::new(false);
-
-        // Fetch command-line arguments
-        let args: Vec<String> = std::env::args().collect();
-        assert!(args.len() <= 2, "fractal_sugar accepts at most one argument, the TOML app configuration file. The default path is 'app_config.toml'");
-
-        // Determine the runtime app configuration
-        let app_config = {
-            let filepath = match args.get(1) {
-                Some(path) => path.as_str(),
-                None => "app_config.toml",
-            };
-            match app_config::parse_file(filepath) {
-                Ok(config) => config,
-                Err(e) => {
-                    println!("Failed to process custom color schemes file `{filepath}`: {e:?}");
-                    AppConfig::default()
-                }
-            }
-        };
 
         // Load icon from file resources
         let icon = {
@@ -255,7 +293,7 @@ impl FractalSugar {
             init_app_config: Some(app_config_clone),
             engine,
             event_loop: Some(event_loop),
-            audio: AudioManager::default(),
+            audio: AudioManager::new(print_audio_info),
             game_state,
             window_state,
 
@@ -324,7 +362,17 @@ impl FractalSugar {
         self.window_state.last_frame_time = now;
 
         // Handle any changes to audio state from the input stream
-        self.update_audio_state_from_stream(delta_time);
+        // Allow user to toggle audio-responsiveness
+        if self.game_state.audio_responsive {
+            if let Err(true) = self.update_audio_state_from_stream(delta_time) {
+                if let Err(e) = self.audio.capture_stream.pause() {
+                    eprintln!("Failed to pause audio capture stream: {e}");
+                }
+                self.audio.recreate_stream();
+                self.engine.window().request_redraw(); // Unsure why this is needed.
+                return;
+            }
+        }
 
         // Update per-frame state
         self.interpolate_frames(delta_time);
@@ -393,19 +441,9 @@ impl FractalSugar {
         self.window_state.recreate_swapchain |= self.engine.present(future) || suboptimal;
     }
 
-    // Helper for receiving the latest audio state from the input stream
-    fn update_audio_state_from_stream(&mut self, delta_time: f32) {
-        // Allow user to toggle audio-responsiveness
-        if !self.game_state.audio_responsive {
-            match self.audio.receiver.try_recv() {
-                Ok(_) | Err(crossbeam_channel::TryRecvError::Empty) => {}
-
-                // Unexpected error, bail
-                Err(e) => panic!("Failed to receive data from audio thread: {e:?}"),
-            }
-            return;
-        }
-
+    /// Helper for receiving the latest audio state from the input stream
+    /// If there is an error, indicate whether the stream must be recreated (true) or if the error is recoverable (false).
+    fn update_audio_state_from_stream(&mut self, delta_time: f32) -> Result<(), bool> {
         // Handle any changes to audio state
         match self.audio.receiver.try_recv() {
             // Update audio state vars
@@ -440,7 +478,7 @@ impl FractalSugar {
                     )
                 };
 
-                // Update 2D big boomers
+                // Update big boomers
                 match self.game_state.fix_particles {
                     ParticleTension::Spring => {
                         let smooth = 1. - (-7.25 * big_boomer.w * delta_time).exp();
@@ -455,7 +493,7 @@ impl FractalSugar {
                     ParticleTension::None => self.audio.state.big_boomer = big_boomer,
                 }
 
-                // Update 2D (curl)attractors
+                // Update (curl)attractors
                 let c_len = curl_attractors.len();
                 let a_len = attractors.len();
                 self.audio.state.curl_attractors[..c_len]
@@ -469,13 +507,17 @@ impl FractalSugar {
                 self.audio.state.reactive_bass = reactive_bass;
                 self.audio.state.reactive_mids = reactive_mids;
                 self.audio.state.reactive_high = reactive_high;
+                Ok(())
             }
 
             // No new data, continue on
-            Err(crossbeam_channel::TryRecvError::Empty) => {}
+            Err(crossbeam_channel::TryRecvError::Empty) => Ok(()),
 
             // Unexpected error, bail
-            Err(e) => panic!("Failed to receive data from audio thread: {e:?}"),
+            Err(e) => {
+                eprintln!("Failed to receive data from audio thread: {e:?}");
+                Err(true)
+            }
         }
     }
 
@@ -585,7 +627,6 @@ impl FractalSugar {
 
             // Toggle audio-responsiveness
             KeyCode::KeyR => {
-                use cpal::traits::StreamTrait;
                 self.game_state.audio_responsive = !self.game_state.audio_responsive;
 
                 if self.game_state.audio_responsive {
@@ -599,7 +640,9 @@ impl FractalSugar {
                     self.audio.state.attractors = [Vector4::default(); 2];
 
                     // Pause audio stream
-                    self.audio.capture_stream.pause().unwrap();
+                    if let Err(e) = self.audio.capture_stream.pause() {
+                        eprintln!("Failed to pause audio capture stream: {e}");
+                    }
                 }
             }
 
@@ -997,25 +1040,5 @@ impl RuntimeConstants {
             render_particles: u32::from(self.render_particles),
             distance_estimator_id: self.distance_estimator_id,
         }
-    }
-}
-
-const MAX_MESSAGE_BUFFER_COUNT: usize = 4;
-impl AudioManager {
-    // Create a default audio input stream and begin processing.
-    pub fn default() -> Self {
-        let (tx, receiver) = crossbeam_channel::bounded(MAX_MESSAGE_BUFFER_COUNT);
-        Self {
-            receiver,
-            capture_stream: audio::process_loopback_audio_and_send(tx, audio::PRINT_SPECTRUM),
-            state: LocalAudioState::default(),
-        }
-    }
-
-    // Recreate the audio input stream.
-    pub fn recreate_stream(&mut self) {
-        let (tx, receiver) = crossbeam_channel::bounded(MAX_MESSAGE_BUFFER_COUNT);
-        self.receiver = receiver;
-        self.capture_stream = audio::process_loopback_audio_and_send(tx, audio::PRINT_SPECTRUM);
     }
 }
