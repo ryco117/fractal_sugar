@@ -33,7 +33,7 @@ use vulkano::render_pass::Framebuffer;
 use super::vertex::PointParticle;
 use super::{DrawData, Engine, FractalPushConstants, ParticleVertexPushConstants};
 
-// Helper for initializing the rendering of a frame. Must specify clear value of each subpass
+// Helper for initializing the rendering of a frame. Must specify a clear value for each attachment
 fn begin_render_pass(
     builder: &mut AutoCommandBufferBuilder<PrimaryAutoCommandBuffer>,
     framebuffer: &Arc<Framebuffer>,
@@ -50,7 +50,7 @@ fn begin_render_pass(
                 ..RenderPassBeginInfo::framebuffer(framebuffer.clone())
             },
             SubpassBeginInfo {
-                contents: SubpassContents::Inline, // Use secondary command buffers to specify later passses
+                contents: SubpassContents::Inline, // Record commands directly into the primary command buffer
                 ..SubpassBeginInfo::default()
             },
         )

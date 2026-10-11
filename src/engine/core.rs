@@ -233,7 +233,7 @@ impl EngineSwapchain {
         .unwrap();
 
         // Create a frame-in-flight fence for each image/frame buffer.
-        // This maximum work to be done before needing to wait for a framebuffer's resources to become free again.
+        // This limits the maximum number of frames that can be in-flight before we wait for a framebuffer's resources to become free again.
         let fences = std::iter::repeat_with(|| None).take(images.len()).collect();
 
         Self {

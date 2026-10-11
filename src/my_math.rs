@@ -98,7 +98,9 @@ impl Quaternion {
         }
     }
 
-    // Construct a new quaternion which is the conjugational inverse of this one.
+    // Construct the antipodal quaternion of the conjugate, which acts as a rotational inverse for unit quaternions.
+    // Note: this negates w (the real/scalar part) rather than the vector part; the result satisfies
+    // q * inv(q) = −1, which represents the same rotation as the identity quaternion (0,0,0,1).
     pub fn inv(&self) -> Self {
         Self {
             v: Vector4::new(self.v.x, self.v.y, self.v.z, -self.v.w),

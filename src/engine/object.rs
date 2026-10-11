@@ -181,10 +181,10 @@ fn create_particle_buffers(
         vel: Vector3::default(),
     });
 
-    // Create position buffer
+    // Create vertex buffer
     let vertex =
         device_local_buffer_from_transfer(allocators, queue, storage_usage.clone(), vertex_iter)
-            .expect("Failed to create 3D-fixed-position buffer");
+            .expect("Failed to create particle vertex buffer");
 
     ParticleBuffersTriplet {
         vertex,
