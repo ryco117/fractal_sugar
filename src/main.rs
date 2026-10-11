@@ -171,12 +171,13 @@ struct FractalSugar {
     audio: AudioManager,
     game_state: GameState,
     window_state: WindowState,
+    screenshot_pending: bool,
 }
 
 #[derive(clap::Parser)]
 #[command(author, version, about, long_about = None)]
 struct Cli {
-    /// Path to the TOML app configuration file. The default path is 'app_config.toml'
+    /// Path to the TOML app configuration file. The default path is `app_config.toml`
     #[arg(short, long)]
     config: Option<String>,
 
@@ -296,6 +297,7 @@ impl FractalSugar {
             audio: AudioManager::new(print_audio_info),
             game_state,
             window_state,
+            screenshot_pending: false,
 
             #[cfg(all(not(debug_assertions), target_os = "windows"))]
             console_state,
@@ -309,6 +311,7 @@ impl FractalSugar {
             .take()
             .unwrap()
             .run(move |event, event_loop| match event {
+                // TODO: Create a struct implementing `winit::application::ApplicationHandler` to use `EventLoop::run_app` to fix deprecated use of `run`
                 // Initialize components that require ActiveEventLoop on first resume.
                 Event::Resumed => {
                     if self.app_overlay.is_none() {
@@ -428,17 +431,37 @@ impl FractalSugar {
             None
         };
 
-        // Draw frame and return whether a swapchain recreation was deemed necessary
-        let (future, suboptimal) = match self.engine.render(&draw_data, gui_command_buffer) {
-            Ok(pair) => pair,
-            // Err(vulkano::swapchain::AcquireError::OutOfDate) => {
-            //     self.window_state.recreate_swapchain = true;
-            //     return;
-            // }
-            Err(e) => panic!("Failed to acquire next image: {e:?}"),
+        // Allocate a host-visible staging buffer for an F12 screenshot if one was requested.
+        let screenshot_buffer = if self.screenshot_pending {
+            self.screenshot_pending = false;
+            Some(self.engine.allocate_screenshot_buffer())
+        } else {
+            None
         };
 
+        // Draw frame and return whether a swapchain recreation was deemed necessary
+        let (future, suboptimal) =
+            match self
+                .engine
+                .render(&draw_data, gui_command_buffer, screenshot_buffer.clone())
+            {
+                Ok(pair) => pair,
+                Err(e) => panic!("Failed to acquire next image: {e:?}"),
+            };
+
+        // present() signals and waits on a fence, guaranteeing the GPU has finished writing
+        // the screenshot data before we hand it off to the encoding thread.
         self.window_state.recreate_swapchain |= self.engine.present(future) || suboptimal;
+
+        // Spawn a background thread to encode and save the screenshot PNG.
+        if let Some(buf) = screenshot_buffer {
+            let format = self.engine.swapchain().image_format();
+            let [width, height] = self.engine.swapchain().image_extent();
+            let pixels = buf.read().unwrap().to_vec();
+            std::thread::spawn(move || {
+                save_screenshot_to_png(pixels, width, height, format);
+            });
+        }
     }
 
     /// Helper for receiving the latest audio state from the input stream
@@ -535,6 +558,11 @@ impl FractalSugar {
                         .set_fullscreen(Some(Fullscreen::Borderless(None)));
                     self.window_state.is_fullscreen = true;
                 }
+            }
+
+            // Handle screenshot capture (F12)
+            KeyCode::F12 => {
+                self.screenshot_pending = true;
             }
 
             // Handle Escape key
@@ -1040,5 +1068,68 @@ impl RuntimeConstants {
             render_particles: u32::from(self.render_particles),
             distance_estimator_id: self.distance_estimator_id,
         }
+    }
+}
+
+// Encode raw swapchain-image bytes as a PNG and write it to disk.
+// The pixel format depends on which swapchain format was selected at init time.
+fn save_screenshot_to_png(
+    pixels: Vec<u8>,
+    width: u32,
+    height: u32,
+    format: vulkano::format::Format,
+) {
+    use vulkano::format::Format;
+
+    // Convert raw bytes to tightly-packed RGBA8 regardless of swapchain format.
+    let rgba: Vec<u8> = match format {
+        // Unsigned-normalised, channels already in [0, 255].
+        Format::B8G8R8A8_UNORM | Format::B8G8R8A8_SRGB => pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|p| [p[2], p[1], p[0], p[3]])
+            .collect(),
+        Format::R8G8B8A8_UNORM | Format::R8G8B8A8_SRGB => pixels,
+
+        // Signed-normalised: a signed byte in [0, 127] represents [0.0, 1.0].
+        // Convert to [0, 255] via clamp-to-zero and rescale.
+        Format::B8G8R8A8_SNORM => pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|p| {
+                let cvt = |b: u8| ((b as i8).max(0) as u32 * 255 / 127) as u8;
+                [cvt(p[2]), cvt(p[1]), cvt(p[0]), cvt(p[3])]
+            })
+            .collect(),
+        Format::R8G8B8A8_SNORM => pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|p| {
+                let cvt = |b: u8| ((b as i8).max(0) as u32 * 255 / 127) as u8;
+                [cvt(p[0]), cvt(p[1]), cvt(p[2]), cvt(p[3])]
+            })
+            .collect(),
+
+        other => {
+            eprintln!("Screenshot: unsupported swapchain format {other:?}");
+            return;
+        }
+    };
+
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let filename = format!("screenshot_{timestamp}.png");
+
+    match image::ImageBuffer::<image::Rgba<u8>, Vec<u8>>::from_raw(width, height, rgba) {
+        Some(img) => match img.save(&filename) {
+            Ok(()) => println!("Screenshot saved to {filename}"),
+            Err(e) => eprintln!("Screenshot: failed to save '{filename}': {e}"),
+        },
+        None => eprintln!("Screenshot: pixel data size mismatch for {width}x{height}"),
     }
 }

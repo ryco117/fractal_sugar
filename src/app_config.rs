@@ -85,6 +85,7 @@ const DEFAULT_VERTICAL_FOV: f32 = 72.; // 72 degrees of vertical FOV
 const DEFAULT_STARTING_FRACTAL: u32 = 4;
 
 #[derive(Clone)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct AppConfig {
     pub launch_fullscreen: bool,
     pub launch_help_visible: bool,

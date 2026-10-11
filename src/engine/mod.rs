@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use vulkano::buffer::allocator::SubbufferAllocatorCreateInfo;
 use vulkano::buffer::BufferUsage;
-use vulkano::buffer::{allocator::SubbufferAllocator, Subbuffer};
+use vulkano::buffer::{allocator::SubbufferAllocator, Buffer, BufferCreateInfo, Subbuffer};
 use vulkano::command_buffer::allocator::{
     StandardCommandBufferAllocator, StandardCommandBufferAllocatorCreateInfo,
 };
@@ -295,6 +295,7 @@ impl Engine {
         &mut self,
         draw_data: &DrawData,
         gui_command_buffer: Option<Arc<SecondaryAutoCommandBuffer>>,
+        screenshot_buffer: Option<Subbuffer<[u8]>>,
     ) -> Result<(Box<dyn GpuFuture>, bool), Validated<VulkanError>> {
         // Acquire the index of the next image we should render to in this swapchain
         let core::AcquiredImageData {
@@ -306,7 +307,13 @@ impl Engine {
         // Create a one-time-submit command buffer for this frame
         let colored_sugar_commands = {
             let framebuffer = self.framebuffers[image_index as usize].clone();
-            renderer::create_render_commands(self, &framebuffer, draw_data, gui_command_buffer)
+            renderer::create_render_commands(
+                self,
+                &framebuffer,
+                draw_data,
+                gui_command_buffer,
+                screenshot_buffer,
+            )
         };
 
         // Create synchronization future for rendering the current frame.
@@ -382,6 +389,29 @@ impl Engine {
     }
     pub fn window(&self) -> &Window {
         self.surface.window()
+    }
+
+    /// Allocate a host-visible staging buffer large enough to hold one full swapchain image.
+    /// After the GPU finishes writing (i.e. after `present()` returns), the buffer can be read.
+    pub fn allocate_screenshot_buffer(&self) -> Subbuffer<[u8]> {
+        let [width, height] = self.swapchain().image_extent();
+        let bytes_per_pixel = 4u64; // All supported formats are 4 bytes per pixel (RGBA/BGRA)
+        let size = u64::from(width) * u64::from(height) * bytes_per_pixel;
+
+        Buffer::new_slice::<u8>(
+            self.allocators.memory.clone(),
+            BufferCreateInfo {
+                usage: BufferUsage::TRANSFER_DST,
+                ..Default::default()
+            },
+            AllocationCreateInfo {
+                memory_type_filter: MemoryTypeFilter::PREFER_HOST
+                    | MemoryTypeFilter::HOST_RANDOM_ACCESS,
+                ..Default::default()
+            },
+            size,
+        )
+        .expect("Failed to allocate screenshot staging buffer")
     }
 }
 

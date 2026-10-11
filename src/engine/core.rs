@@ -220,8 +220,10 @@ impl EngineSwapchain {
                 image_format,
                 image_extent: dimensions.into(),
                 image_usage: {
-                    // Swapchain images are going to be used for color as well as MSAA destination.
-                    ImageUsage::COLOR_ATTACHMENT | ImageUsage::TRANSFER_DST
+                    // Swapchain images are color targets, MSAA resolve destinations, and screenshot sources.
+                    ImageUsage::COLOR_ATTACHMENT
+                        | ImageUsage::TRANSFER_DST
+                        | ImageUsage::TRANSFER_SRC
                 },
                 composite_alpha,
                 present_mode,
@@ -311,12 +313,6 @@ impl EngineSwapchain {
                 future.wait(None).unwrap();
                 Some(future.boxed())
             }
-
-            // Swapchain is out-of-date, request its recreation next frame.
-            // Err(vulkano::sync::FlushError::OutOfDate) => {
-            //     requires_recreate_swapchain = true;
-            //     None
-            // }
 
             // Unknown failure
             Err(e) => panic!("Failed to flush future: {e:?}"),

@@ -302,6 +302,9 @@ fn create_help_ui(gui: &mut Gui, visible: &mut bool) {
                     Item("1-6", "Select the fractal corresponding to the respective key"),
                     Item("MOUSE-BTTN", "Holding the primary or secondary mouse button applies a repulsive or attractive force, respectively, at the cursor's position"),
                     Item("MOUSE-SCRL", "Scrolling up or down changes the strength of the cursor's applied force"),
+                    Empty(),
+                    Title("Utility"),
+                    Item("F12", "Take a screenshot of the application window"),
                 ];
                 egui::Grid::new("scheme_index_grid").show(ui, |ui| {
                     for entry in controls_list {

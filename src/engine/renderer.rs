@@ -20,8 +20,9 @@ use std::sync::Arc;
 
 use vulkano::buffer::Subbuffer;
 use vulkano::command_buffer::{
-    AutoCommandBufferBuilder, CommandBufferUsage, PrimaryAutoCommandBuffer, RenderPassBeginInfo,
-    SecondaryAutoCommandBuffer, SubpassBeginInfo, SubpassContents, SubpassEndInfo,
+    AutoCommandBufferBuilder, CommandBufferUsage, CopyImageToBufferInfo, PrimaryAutoCommandBuffer,
+    RenderPassBeginInfo, SecondaryAutoCommandBuffer, SubpassBeginInfo, SubpassContents,
+    SubpassEndInfo,
 };
 use vulkano::descriptor_set::{DescriptorSet, WriteDescriptorSet};
 use vulkano::format::ClearValue;
@@ -61,6 +62,7 @@ pub fn create_render_commands(
     framebuffer: &Arc<Framebuffer>,
     draw_data: &DrawData,
     gui_command_buffer: Option<Arc<SecondaryAutoCommandBuffer>>,
+    screenshot_buffer: Option<Subbuffer<[u8]>>,
 ) -> Arc<PrimaryAutoCommandBuffer> {
     // Regular ol' single submit buffer
     let mut builder = AutoCommandBufferBuilder::primary(
@@ -149,6 +151,16 @@ pub fn create_render_commands(
 
     // Mark completion of frame rendering (for this pass)
     builder.end_render_pass(SubpassEndInfo::default()).unwrap();
+
+    // Screenshot: copy the final swapchain image (attachment index 3) into the staging buffer.
+    // vulkano's automatic sync inserts the necessary layout barrier before the copy and the
+    // command-buffer future keeps both the image and buffer alive until the GPU is done.
+    if let Some(buf) = screenshot_buffer {
+        let swapchain_image = framebuffer.attachments()[3].image().clone();
+        builder
+            .copy_image_to_buffer(CopyImageToBufferInfo::image_buffer(swapchain_image, buf))
+            .unwrap();
+    }
 
     // Return new command buffer for this framebuffer
     builder.build().unwrap()
