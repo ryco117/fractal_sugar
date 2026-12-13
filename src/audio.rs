@@ -269,8 +269,8 @@ fn transfer_loopback_chunks_for_processing(
                 (0..size)
                     .map(|i: usize| {
                         let k = channel_count * i;
-                        let avg: f32 = data[k..k + channel_count].iter().fold(0., |acc, x| acc + x)
-                            / channel_count_f32;
+                        let avg: f32 =
+                            data[k..k + channel_count].iter().sum::<f32>() / channel_count_f32;
                         Complex::<f32>::new(avg, 0.) // Return new complex value with real part equal to the average amplitude across channels
                     })
                     .collect()

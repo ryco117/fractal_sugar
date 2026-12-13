@@ -23,7 +23,7 @@
 use std::time::Instant;
 
 use app_overlay::AppOverlay;
-#[cfg(all(not(debug_assertions), target_os = "windows"))]
+#[allow(unused_imports)] // Only used in Windows release builds
 use companion_console::ConsoleState;
 use cpal::traits::StreamTrait as _;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
@@ -169,6 +169,7 @@ struct FractalSugar {
     console_state: Option<ConsoleState>,
 
     audio: AudioManager,
+    awake_lock: Option<keepawake::KeepAwake>,
     game_state: GameState,
     window_state: WindowState,
     screenshot_pending: bool,
@@ -277,15 +278,31 @@ impl FractalSugar {
         }
 
         // State vars.
-        engine.window().focus_window();
+        let window = engine.window();
+        window.focus_window();
+        let is_fullscreen = app_config.launch_fullscreen && window.is_maximized();
         let window_state = WindowState {
-            is_fullscreen: app_config.launch_fullscreen,
+            is_fullscreen,
             resized: false,
             recreate_swapchain: false,
             is_focused: true,
             last_frame_time: Instant::now(),
             last_mouse_movement: Instant::now(),
         };
+        let awake_lock = is_fullscreen
+            .then(
+                || match keepawake::Builder::default().display(true).create() {
+                    Ok(lock) => {
+                        println!("Acquired awake lock to prevent display sleep while in fullscreen mode.");
+                        Some(lock)
+                    }
+                    Err(e) => {
+                        eprintln!("Failed to acquire awake lock: {e:?}");
+                        None
+                    }
+                },
+            )
+            .flatten();
 
         Self {
             color_schemes: app_config.color_schemes,
@@ -295,6 +312,7 @@ impl FractalSugar {
             engine,
             event_loop: Some(event_loop),
             audio: AudioManager::new(print_audio_info),
+            awake_lock,
             game_state,
             window_state,
             screenshot_pending: false,
@@ -544,19 +562,32 @@ impl FractalSugar {
         }
     }
 
+    // Force the window out of fullscreen mode and release the awake lock if one was acquired.
+    fn leave_fullscreen(&mut self) {
+        self.engine.window().set_fullscreen(None);
+        self.window_state.is_fullscreen = false;
+        self.awake_lock = None;
+    }
+
     // Update the window and game state from keyboard inputs
     fn handle_keyboard_input(&mut self, keycode: KeyCode, event_loop: &ActiveEventLoop) {
         match keycode {
             // Handle fullscreen toggle (F11)
             KeyCode::F11 => {
                 if self.window_state.is_fullscreen {
-                    self.engine.window().set_fullscreen(None);
-                    self.window_state.is_fullscreen = false;
+                    self.leave_fullscreen();
                 } else {
                     self.engine
                         .window()
                         .set_fullscreen(Some(Fullscreen::Borderless(None)));
                     self.window_state.is_fullscreen = true;
+                    match keepawake::Builder::default().display(true).create() {
+                        Ok(lock) => {
+                            println!("Acquired awake lock to prevent display sleep while in fullscreen mode.");
+                            self.awake_lock = Some(lock);
+                        }
+                        Err(e) => eprintln!("Failed to acquire awake lock: {e:?}"),
+                    }
                 }
             }
 
@@ -568,9 +599,7 @@ impl FractalSugar {
             // Handle Escape key
             KeyCode::Escape => {
                 if self.window_state.is_fullscreen {
-                    // Leave fullscreen
-                    self.engine.window().set_fullscreen(None);
-                    self.window_state.is_fullscreen = false;
+                    self.leave_fullscreen();
                 } else {
                     // Exit window loop
                     println!("The Escape key was pressed, exiting");

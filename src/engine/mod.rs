@@ -101,7 +101,6 @@ impl Engine {
         icon: Option<Icon>,
     ) -> Self {
         // Create the window! Set some basic properties and construct the result.
-        #[allow(deprecated)]
         let window = event_loop
             .create_window(
                 WindowAttributes::default()
