@@ -280,7 +280,7 @@ impl FractalSugar {
         // State vars.
         let window = engine.window();
         window.focus_window();
-        let is_fullscreen = app_config.launch_fullscreen && window.is_maximized();
+        let is_fullscreen = app_config.launch_fullscreen;
         let window_state = WindowState {
             is_fullscreen,
             resized: false,
